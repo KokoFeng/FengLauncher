@@ -14,6 +14,8 @@ import android.view.View
 import android.widget.*
 import com.feng.ios27launcher.home.HomePager
 import com.feng.ios27launcher.home.IconView
+import com.feng.ios27launcher.icons.IconStore
+import android.app.AlertDialog
 import kotlin.concurrent.thread
 
 class LauncherActivity : Activity() {
@@ -22,11 +24,14 @@ class LauncherActivity : Activity() {
     private lateinit var dots: TextView
     private lateinit var dock: LinearLayout
     private var shown = ""
+    private var picking: String? = null
+    private val store by lazy { IconStore(this) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        picking = state?.getString("picking")
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         pager = HomePager(this)
         dots = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(Color.WHITE) }
@@ -49,8 +54,13 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
         thread {
-            val apps = AppDiscovery.load(this)
+            val found = AppDiscovery.load(this)
+            val apps = found.map { store.apply(it) }
             val pinned = AppDiscovery.dockApps(this, apps)
             val key = apps.joinToString { it.component.flattenToString() + it.label }
             runOnUiThread { pager.post { if (key != shown) { shown = key; render(apps, pinned) } } }
@@ -84,7 +94,7 @@ class LauncherActivity : Activity() {
     private fun cell(app: AppInfo, label: Boolean) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        addView(IconView(context, app.icon), dp(60), dp(60))
+        addView(IconView(context, app.icon, store.style), dp(60), dp(60))
         if (label) addView(TextView(context).apply {
             text = app.label
             textSize = 12f
@@ -96,7 +106,7 @@ class LauncherActivity : Activity() {
         }, -1, -2)
         contentDescription = app.label
         setOnClickListener { launch(app) }
-        setOnLongClickListener { details(app); true }
+        setOnLongClickListener { menu(app); true }
         setOnTouchListener { v, e ->
             v.alpha = if (e.actionMasked == MotionEvent.ACTION_DOWN) 0.6f else 1f
             false
@@ -108,6 +118,61 @@ class LauncherActivity : Activity() {
             .setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(intent) }
             .onFailure { Toast.makeText(this, "Aplikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun changed() { shown = ""; refresh() }
+
+    private fun menu(app: AppInfo) {
+        val key = app.component.flattenToString()
+        val items = arrayOf("Ubah nama", "Ganti ikon", "Kembalikan asli", "Gaya ikon", "Ganti wallpaper", "Info aplikasi")
+        AlertDialog.Builder(this).setTitle(app.label).setItems(items) { _, i ->
+            when (i) {
+                0 -> rename(app, key)
+                1 -> {
+                    picking = key
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                    startActivityForResult(pick, 1)
+                }
+                2 -> { store.reset(key); changed() }
+                3 -> styles()
+                4 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+                else -> details(app)
+            }
+        }.show()
+    }
+
+    private fun rename(app: AppInfo, key: String) {
+        val input = EditText(this).apply { setText(app.label); setSingleLine() }
+        AlertDialog.Builder(this).setTitle("Ubah nama").setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) { store.rename(key, name); changed() }
+            }
+            .setNegativeButton("Batal", null).show()
+    }
+
+    private fun styles() {
+        val names = arrayOf("Default", "Clear", "Tinted", "Dark")
+        AlertDialog.Builder(this).setTitle("Gaya ikon")
+            .setSingleChoiceItems(names, store.style) { dialog, i ->
+                store.style = i
+                dialog.dismiss()
+                changed()
+            }.show()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        val key = picking
+        val uri = data?.data
+        if (request != 1 || result != RESULT_OK || key == null || uri == null) return
+        runCatching { store.setIcon(key, uri) }
+            .onSuccess { changed() }
+            .onFailure { Toast.makeText(this, "Gambar gagal dibaca", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("picking", picking)
     }
 
     private fun details(app: AppInfo) {
