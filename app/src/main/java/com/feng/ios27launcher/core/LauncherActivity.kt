@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.*
 import com.feng.ios27launcher.home.HomePager
 import com.feng.ios27launcher.home.IconView
+import com.feng.ios27launcher.icons.IconPack
 import com.feng.ios27launcher.icons.IconStore
 import android.app.AlertDialog
 import kotlin.concurrent.thread
@@ -124,7 +125,7 @@ class LauncherActivity : Activity() {
 
     private fun menu(app: AppInfo) {
         val key = app.component.flattenToString()
-        val items = arrayOf("Ubah nama", "Ganti ikon", "Kembalikan asli", "Gaya ikon", "Ganti wallpaper", "Info aplikasi")
+        val items = arrayOf("Ubah nama", "Ganti ikon", "Kembalikan asli", "Gaya ikon", "Ganti wallpaper", "Icon pack", "Info aplikasi")
         AlertDialog.Builder(this).setTitle(app.label).setItems(items) { _, i ->
             when (i) {
                 0 -> rename(app, key)
@@ -136,6 +137,7 @@ class LauncherActivity : Activity() {
                 2 -> { store.reset(key); changed() }
                 3 -> styles()
                 4 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+                5 -> packs()
                 else -> details(app)
             }
         }.show()
@@ -149,6 +151,18 @@ class LauncherActivity : Activity() {
                 if (name.isNotEmpty()) { store.rename(key, name); changed() }
             }
             .setNegativeButton("Batal", null).show()
+    }
+
+    private fun packs() {
+        val found = IconPack.installed(this)
+        val names = listOf("Ikon asli") + found.map { it.second }
+        val selected = found.indexOfFirst { it.first == store.packName } + 1
+        AlertDialog.Builder(this).setTitle("Icon pack")
+            .setSingleChoiceItems(names.toTypedArray(), selected) { dialog, i ->
+                store.packName = if (i == 0) null else found[i - 1].first
+                dialog.dismiss()
+                changed()
+            }.show()
     }
 
     private fun styles() {

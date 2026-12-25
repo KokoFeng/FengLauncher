@@ -16,12 +16,24 @@ class IconStore(private val context: Context) {
         get() = prefs.getInt("style", 0)
         set(v) { prefs.edit().putInt("style", v).apply() }
 
+    var packName: String?
+        get() = prefs.getString("pack", null)
+        set(v) { prefs.edit().putString("pack", v).apply() }
+    private var cached: Pair<String, IconPack?>? = null
+
+    @Synchronized
+    private fun pack(): IconPack? {
+        val name = packName ?: return null
+        if (cached?.first != name) cached = name to runCatching { IconPack(context, name) }.getOrNull()
+        return cached?.second
+    }
+
     private fun file(key: String) = File(context.filesDir, "icon_" + key.replace('/', '_') + ".png")
 
     fun apply(app: AppInfo): AppInfo {
         val key = app.component.flattenToString()
         val custom = file(key)
-        val icon = if (custom.exists()) Drawable.createFromPath(custom.path) ?: app.icon else app.icon
+        val icon = if (custom.exists()) Drawable.createFromPath(custom.path) ?: app.icon else runCatching { pack()?.icon(key) }.getOrNull() ?: app.icon
         return app.copy(label = prefs.getString(key, null) ?: app.label, icon = icon)
     }
 
